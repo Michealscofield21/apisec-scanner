@@ -1,0 +1,160 @@
+{
+  "target": "http://127.0.0.1:46525",
+  "scanned_at": "2026-12-13T14:10:43.843308+00:00",
+  "summary": {
+    "high": 6,
+    "medium": 3,
+    "low": 1,
+    "info": 2
+  },
+  "findings": [
+    {
+      "check": "unauthenticated_access",
+      "title": "Protected endpoint accessible without credentials",
+      "severity": "high",
+      "owasp": "API2:2023 Broken Authentication",
+      "endpoint": "GET /users/{id}",
+      "detail": "The spec declares security for this operation, but an unauthenticated request returned a success response.",
+      "evidence": {
+        "url": "http://127.0.0.1:46525/users/1",
+        "status": 200
+      }
+    },
+    {
+      "check": "security_headers",
+      "title": "Missing X-Content-Type-Options: nosniff",
+      "severity": "low",
+      "owasp": "API8:2023 Security Misconfiguration",
+      "endpoint": "GET /",
+      "detail": "Browsers may MIME-sniff API responses, which can enable content-type confusion.",
+      "evidence": {
+        "header_present": null
+      }
+    },
+    {
+      "check": "security_headers",
+      "title": "Technology disclosed in 'server' header",
+      "severity": "info",
+      "owasp": "API8:2023 Security Misconfiguration",
+      "endpoint": "GET /",
+      "detail": "Version or framework details help attackers pick known exploits.",
+      "evidence": {
+        "server": "Express/4.18.2"
+      }
+    },
+    {
+      "check": "security_headers",
+      "title": "Technology disclosed in 'x-powered-by' header",
+      "severity": "info",
+      "owasp": "API8:2023 Security Misconfiguration",
+      "endpoint": "GET /",
+      "detail": "Version or framework details help attackers pick known exploits.",
+      "evidence": {
+        "x-powered-by": "Express"
+      }
+    },
+    {
+      "check": "exposed_endpoints",
+      "title": "Spring Boot environment dump exposed",
+      "severity": "high",
+      "owasp": "API9:2023 Improper Inventory Management",
+      "endpoint": "GET /actuator/env",
+      "detail": "A sensitive path responded with HTTP 200 to an unauthenticated request.",
+      "evidence": {
+        "url": "http://127.0.0.1:46525/actuator/env",
+        "status": 200
+      }
+    },
+    {
+      "check": "verbose_errors",
+      "title": "Verbose error output leaks internal details",
+      "severity": "medium",
+      "owasp": "API8:2023 Security Misconfiguration",
+      "endpoint": "GET (malformed path)",
+      "detail": "An error response contains stack trace or backend error markers.",
+      "evidence": {
+        "url": "http://127.0.0.1:46525/apisec-probe'\"<",
+        "status": 500,
+        "markers": [
+          "Traceback (most recent call last)"
+        ]
+      }
+    },
+    {
+      "check": "bola",
+      "title": "User A's token can read User B's object",
+      "severity": "high",
+      "owasp": "API1:2023 Broken Object Level Authorization",
+      "endpoint": "GET /orders/{id}",
+      "detail": "Requesting another user's object ID while authenticated as a different user returned a successful response. The endpoint does not appear to verify that the caller owns the requested object.",
+      "evidence": {
+        "url": "http://127.0.0.1:46525/orders/200",
+        "status": 200,
+        "requested_object_id": "200"
+      }
+    },
+    {
+      "check": "bola",
+      "title": "User A's token can read User B's object",
+      "severity": "high",
+      "owasp": "API1:2023 Broken Object Level Authorization",
+      "endpoint": "GET /users/{id}",
+      "detail": "Requesting another user's object ID while authenticated as a different user returned a successful response. The endpoint does not appear to verify that the caller owns the requested object.",
+      "evidence": {
+        "url": "http://127.0.0.1:46525/users/200",
+        "status": 200,
+        "requested_object_id": "200"
+      }
+    },
+    {
+      "check": "jwt_missing_exp",
+      "title": "JWT has no 'exp' (expiration) claim",
+      "severity": "medium",
+      "owasp": "API2:2023 Broken Authentication",
+      "endpoint": "token-a",
+      "detail": "Without an expiration claim, a stolen or leaked token may remain valid indefinitely.",
+      "evidence": {
+        "payload_keys": [
+          "role",
+          "sub"
+        ]
+      }
+    },
+    {
+      "check": "jwt_weak_secret",
+      "title": "JWT is signed with a weak, guessable secret",
+      "severity": "high",
+      "owasp": "API2:2023 Broken Authentication",
+      "endpoint": "token-a",
+      "detail": "The signature matches a value from a small built-in list of common secrets, so the signing key can likely be brute-forced.",
+      "evidence": {
+        "alg": "HS256"
+      }
+    },
+    {
+      "check": "jwt_missing_exp",
+      "title": "JWT has no 'exp' (expiration) claim",
+      "severity": "medium",
+      "owasp": "API2:2023 Broken Authentication",
+      "endpoint": "token-b",
+      "detail": "Without an expiration claim, a stolen or leaked token may remain valid indefinitely.",
+      "evidence": {
+        "payload_keys": [
+          "role",
+          "sub"
+        ]
+      }
+    },
+    {
+      "check": "jwt_weak_secret",
+      "title": "JWT is signed with a weak, guessable secret",
+      "severity": "high",
+      "owasp": "API2:2023 Broken Authentication",
+      "endpoint": "token-b",
+      "detail": "The signature matches a value from a small built-in list of common secrets, so the signing key can likely be brute-forced.",
+      "evidence": {
+        "alg": "HS256"
+      }
+    }
+  ]
+}

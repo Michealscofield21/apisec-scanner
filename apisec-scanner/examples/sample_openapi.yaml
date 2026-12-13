@@ -1,0 +1,30 @@
+openapi: 3.0.3
+info:
+  title: Sample API
+  version: 1.0.0
+servers:
+  - url: http://localhost:8000
+security:
+  - bearerAuth: []
+paths:
+  /users/{id}:
+    get:
+      summary: Get a user (should require auth)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        "200": {description: OK}
+  /health:
+    get:
+      summary: Public health check
+      security: []
+      responses:
+        "200": {description: OK}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
