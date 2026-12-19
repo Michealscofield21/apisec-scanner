@@ -11,7 +11,7 @@ SPEC = {
     "paths": {
         "/users/{id}": {
             "get": {"summary": "Get user"},          # inherits global security
-            "delete": {"summary": "Delete user"},     # inherits global security, wrong method ignored by caller
+            "delete": {"summary": "Delete user"},     # inherits global security (caller ignores method)
         },
         "/health": {
             "get": {"summary": "Health check", "security": []},  # explicitly public
@@ -76,7 +76,8 @@ def test_base_url_from_swagger2_defaults_to_https_if_schemes_missing():
 
 def test_base_url_override_wins_over_swagger2_host_too():
     swagger2_spec = {"host": "api.example.com", "basePath": "/v1"}
-    assert base_url_from_spec(swagger2_spec, override="http://localhost:8080") == "http://localhost:8080"
+    url = base_url_from_spec(swagger2_spec, override="http://localhost:8080")
+    assert url == "http://localhost:8080"
 
 
 def test_iter_operations_inherits_global_security():
@@ -134,3 +135,75 @@ def test_load_spec_yaml(tmp_path):
     p.write_text(yaml.safe_dump(SPEC))
     loaded = load_spec(str(p))
     assert loaded["servers"][0]["url"] == "https://api.example.com/v1"
+
+
+# --- regression: server URL handling and spec loading errors ---
+
+def test_server_variables_are_filled_from_defaults():
+    spec = {"servers": [{"url": "https://{env}.example.com/{ver}",
+                         "variables": {"env": {"default": "api"}, "ver": {"default": "v2"}}}]}
+    assert base_url_from_spec(spec) == "https://api.example.com/v2"
+
+
+def test_server_variable_without_default_raises():
+    spec = {"servers": [{"url": "https://{env}.example.com"}]}
+    with pytest.raises(ValueError, match="env"):
+        base_url_from_spec(spec)
+
+
+def test_relative_server_url_raises_with_hint():
+    with pytest.raises(ValueError, match="--base-url"):
+        base_url_from_spec({"servers": [{"url": "/v1"}]})
+
+
+def test_relative_server_url_is_fine_when_base_url_overridden():
+    spec = {"servers": [{"url": "/v1"}]}
+    assert base_url_from_spec(spec, "http://localhost:8000") == "http://localhost:8000"
+
+
+def test_server_entry_without_url_raises():
+    with pytest.raises(ValueError):
+        base_url_from_spec({"servers": [{"description": "no url"}]})
+
+
+@pytest.mark.parametrize("bad", ["localhost:8000", "ftp://x.test", "http://", "api.example.com"])
+def test_invalid_base_url_override_raises(bad):
+    with pytest.raises(ValueError):
+        base_url_from_spec({}, override=bad)
+
+
+def test_load_spec_uppercase_yaml_extension(tmp_path):
+    p = tmp_path / "SPEC.YAML"
+    p.write_text("servers:\n  - url: https://a.test\npaths: {}\n")
+    assert load_spec(str(p))["servers"][0]["url"] == "https://a.test"
+
+
+def test_load_spec_yml_extension(tmp_path):
+    p = tmp_path / "spec.yml"
+    p.write_text("paths: {}\n")
+    assert load_spec(str(p)) == {"paths": {}}
+
+
+def test_load_spec_yaml_content_in_json_named_file(tmp_path):
+    p = tmp_path / "spec.json"
+    p.write_text("paths: {}\n")
+    assert load_spec(str(p)) == {"paths": {}}
+
+
+def test_load_spec_missing_file_raises_valueerror(tmp_path):
+    with pytest.raises(ValueError, match="not found"):
+        load_spec(str(tmp_path / "nope.yaml"))
+
+
+@pytest.mark.parametrize("content", ["[]", "42", "just some text"])
+def test_load_spec_non_object_raises_valueerror(tmp_path, content):
+    p = tmp_path / "spec.json"
+    p.write_text(content)
+    with pytest.raises(ValueError, match="object"):
+        load_spec(str(p))
+
+
+def test_load_spec_empty_file_gives_empty_spec(tmp_path):
+    p = tmp_path / "spec.yaml"
+    p.write_text("")
+    assert load_spec(str(p)) == {}

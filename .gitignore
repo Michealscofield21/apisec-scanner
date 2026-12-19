@@ -5,3 +5,6 @@ venv/
 .venv/
 report.md
 report.json
+desktop.ini
+folderico-*.ico
+.coverage

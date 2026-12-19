@@ -80,7 +80,8 @@ def test_cors_reflection_with_credentials_is_high():
 
 
 def test_cors_strict_policy_produces_no_findings():
-    ctx = make_ctx(lambda m, u, h: FakeResponse(200, headers={"Access-Control-Allow-Origin": "https://app.test"}))
+    allowed = {"Access-Control-Allow-Origin": "https://app.test"}
+    ctx = make_ctx(lambda m, u, h: FakeResponse(200, headers=allowed))
     assert check_cors(ctx) == []
 
 
@@ -105,7 +106,8 @@ def test_oracle_error_codes_are_detected_regardless_of_leading_digit():
     # Real Oracle codes are zero-padded to 5 digits and don't all start with
     # a literal '0' after the dash (e.g. ORA-12899, ORA-65535).
     for code in ("ORA-00001", "ORA-01017", "ORA-12899", "ORA-65535"):
-        findings = check_verbose_errors(make_ctx(lambda m, u, h, c=code: FakeResponse(500, text=f"Error: {c}")))
+        ctx = make_ctx(lambda m, u, h, c=code: FakeResponse(500, text=f"Error: {c}"))
+        findings = check_verbose_errors(ctx)
         assert findings, f"{code} should have been detected"
 
 
@@ -161,12 +163,17 @@ def test_run_checks_aggregates_every_check():
     from apisec.checks import run_checks
     # A server that is open everywhere should trip several checks at once.
     ops = [{"method": "GET", "path": "/users/{id}", "security": [{"bearer": []}], "operation": {}}]
-    ctx = make_ctx(lambda m, u, h: FakeResponse(200, headers={}), ops)
+
+    def handler(m, u, h):
+        body = '{"secrets": "x"}' if u.endswith("/actuator/env") else "generic page"
+        return FakeResponse(200, headers={}, text=body)
+
+    ctx = make_ctx(handler, ops)
     findings = run_checks(ctx)
     checks_seen = {f.check for f in findings}
     assert "unauthenticated_access" in checks_seen
     assert "security_headers" in checks_seen
-    assert "exposed_endpoints" in checks_seen  # every path returns 200 in this fake
+    assert "exposed_endpoints" in checks_seen  # /actuator/env differs from the generic page
 
 
 def test_context_refuses_unsafe_methods():
@@ -181,3 +188,31 @@ def test_context_refuses_unsafe_methods():
 def test_severity_threshold():
     assert at_least("high", "medium")
     assert not at_least("low", "medium")
+
+
+# --- regression: catch-all servers must not produce exposed-endpoint false positives ---
+
+def test_catch_all_server_does_not_flag_exposed_endpoints():
+    ctx = make_ctx(lambda m, u, h: FakeResponse(200, text="<html>single page app</html>"))
+    assert check_exposed_endpoints(ctx) == []
+
+
+def test_catch_all_server_that_echoes_the_path_is_still_ignored():
+    ctx = make_ctx(lambda m, u, h: FakeResponse(200, text=f"Page {u.split('.test', 1)[1]} loaded"))
+    assert check_exposed_endpoints(ctx) == []
+
+
+def test_real_exposure_is_still_found_behind_a_catch_all():
+    def handler(m, u, h):
+        if u.endswith("/.env"):
+            return FakeResponse(200, text="DB_PASSWORD=hunter2\nAPI_KEY=abc123\nSECRET=xyz")
+        return FakeResponse(200, text="<html>single page app</html>")
+    findings = check_exposed_endpoints(make_ctx(handler))
+    assert [f.endpoint for f in findings] == ["GET /.env"]
+    assert findings[0].severity == "high"
+
+
+def test_unreachable_baseline_does_not_suppress_findings():
+    def handler(m, u, h):
+        return FakeResponse(200, text="x") if u.endswith("/actuator/env") else FakeResponse(404)
+    assert len(check_exposed_endpoints(make_ctx(handler))) == 1

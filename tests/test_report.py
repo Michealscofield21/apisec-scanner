@@ -47,3 +47,19 @@ def test_to_markdown_handles_no_findings():
 def test_to_markdown_includes_evidence_block():
     md = to_markdown("https://api.test", FINDINGS)
     assert '"status": 200' in md
+
+
+def test_notes_appear_in_markdown_and_json():
+    notes = ["BOLA skipped for GET /x"]
+    assert "BOLA skipped for GET /x" in to_markdown("https://api.test", FINDINGS, notes)
+    assert json.loads(to_json("https://api.test", FINDINGS, notes))["notes"] == notes
+
+
+def test_empty_report_with_notes_says_scan_was_incomplete():
+    md = to_markdown("https://api.test", [], ["1 of 5 requests failed"])
+    assert "incomplete" in md.lower()
+
+
+def test_report_without_notes_has_no_notes_section():
+    assert "Scan notes" not in to_markdown("https://api.test", FINDINGS)
+    assert json.loads(to_json("https://api.test", FINDINGS))["notes"] == []

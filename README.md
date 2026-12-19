@@ -1,10 +1,10 @@
 # apisec: API Misconfiguration Scanner
 
-![Tests](https://github.com/YOUR_USERNAME/apisec-scanner/actions/workflows/tests.yml/badge.svg)
+![Tests](https://github.com/binamra-lex/apisec-scanner/actions/workflows/tests.yml/badge.svg)
 
 A lightweight Python scanner that checks REST APIs for common misconfigurations, mapped to the [OWASP API Security Top 10 (2023)](https://owasp.org/API-Security/editions/2023/en/0x00-header/). It reads an OpenAPI spec, runs a set of independent checks, and writes Markdown and JSON reports with the evidence behind each finding.
 
-## What it checks (v0.1)
+## What it checks
 
 | Check | What it looks for | OWASP |
 |---|---|---|
@@ -18,7 +18,7 @@ A lightweight Python scanner that checks REST APIs for common misconfigurations,
 
 ## BOLA/IDOR testing (v0.2)
 
-This needs two real accounts on the target: one object ID that belongs to each. For every spec operation with a single path parameter and a declared security requirement, the scanner requests User B's object while authenticated as User A.
+This needs two real accounts on the target: one object ID that belongs to each, and the two objects must have **different content**. For every spec operation with a single path parameter and a declared security requirement, the scanner runs three requests: A reads A's object and B reads B's object (controls, to prove both exist and differ), then A reads B's object. It only reports a finding when A gets back B's actual object, so public endpoints and APIs that ignore the ID are not flagged. Operations it could not test conclusively are listed under **Scan notes** in the report.
 
 ```bash
 python -m apisec --spec openapi.yaml \
@@ -48,7 +48,7 @@ These checks run entirely offline against the token text; they send no requests 
 
 ## Install
 
-Requires Python 3.8+.
+Requires Python 3.10+.
 
 ```bash
 python -m venv .venv
@@ -73,6 +73,8 @@ python -m apisec --base-url http://localhost:8000 --json report.json
 python -m apisec --spec openapi.json --base-url https://staging.example.com --fail-on medium
 ```
 
+Exit codes: `0` scan completed (and nothing at/above `--fail-on`), `1` findings at/above `--fail-on`, `2` the scan could not run or was incomplete (unreachable target, invalid spec or URL, or network errors during the scan). An unreachable target never produces a "clean" report.
+
 Options:
 
 | Flag | Purpose |
@@ -87,7 +89,7 @@ Options:
 
 ## Tests
 
-76 tests, 99% line coverage. Most run offline against a fake HTTP session; `tests/test_integration.py` spins up a real local HTTP server with deliberately planted misconfigurations and runs the actual CLI against it end-to-end over real sockets, so the suite isn't just testing its own mocks.
+138 tests, 98% line coverage. Most run offline against a fake HTTP session; `tests/test_integration.py` spins up a real local HTTP server with deliberately planted misconfigurations and runs the actual CLI against it end-to-end over real sockets, so the suite isn't just testing its own mocks.
 
 ```bash
 pip install -r requirements-dev.txt
@@ -104,23 +106,25 @@ apisec/
   context.py    # HTTP wrapper that enforces safe-method-only requests
   spec.py       # OpenAPI loading and endpoint extraction
   models.py     # Finding dataclass and severity ordering
+  util.py       # shared response-body comparison helper
+  bola.py       # two-identity BOLA check
+  jwt_checks.py # offline JWT checks
   report.py     # Markdown and JSON output
   cli.py        # argparse entry point
 tests/          # unit tests, plus a real end-to-end integration test
 examples/       # sample spec and a real sample report
 .github/
   workflows/
-    tests.yml   # CI: lint + full test suite on Python 3.8, 3.10, 3.12
+    tests.yml   # CI: lint + full test suite on Python 3.10, 3.12
 ```
-
-> After pushing to GitHub, replace `YOUR_USERNAME` in the badge URL at the top of this README with your actual GitHub username, or the badge won't resolve.
 
 ## Known limitations
 
 These are deliberate scoping decisions for v0.2, not oversights — worth knowing if you present this project:
 
 - **`unauthenticated_access` only tests `GET` operations.** The scanner refuses to send `POST`/`PUT`/`DELETE` by design (see Safety design), so it can't check whether a protected write operation is reachable without credentials without actually performing that write. A protected `POST /users` that's wide open wouldn't be caught.
-- **`bola` only checks the HTTP status code, not the response body.** An API that returns `200 {"error": "not found"}` instead of a proper `404` would register as a false positive. Comparing the returned object's fields against what User B's own token returns would close this gap.
+- **`bola` compares response bodies exactly (or as equal JSON).** It avoids false positives, but an API that adds per-request fields (timestamps, request IDs) to the object could make a real leak show up as "review manually" in the scan notes instead of a finding.
+- **`unauthenticated_access` only checks the status code.** A catch-all server that answers 200 for every path (for example a single-page app) would be reported as unprotected. `exposed_endpoints` already compares against a random-path baseline to avoid this.
 - **`bola` only covers single-path-parameter operations.** Paths like `/orgs/{org_id}/orders/{id}` are skipped rather than guessed at.
 - **`cors` only probes the base URL**, not every individual endpoint. A reverse proxy or gateway can apply different CORS policies per route, which this wouldn't catch.
 - **`jwt_weak_secret` is a short, built-in wordlist** (about a dozen common values), not a cracking tool — it catches lazy defaults, not determined brute-forcing.

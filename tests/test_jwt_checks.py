@@ -77,3 +77,22 @@ def test_decode_unverified_returns_header_and_payload():
     decoded = decode_jwt_unverified(token)
     assert decoded["header"]["alg"] == "HS256"
     assert decoded["payload"]["sub"] == "42"
+
+
+# --- regression: valid JSON that isn't an object must not crash ---
+
+def _raw(header, payload):
+    return f"{_b64(header)}.{_b64(payload)}.c2ln"
+
+
+def test_non_object_payload_is_not_a_jwt_and_does_not_crash():
+    assert decode_jwt_unverified(_raw({"alg": "HS256"}, [1, 2])) is None
+    assert check_jwt(_raw({"alg": "HS256"}, [1, 2])) == []
+
+
+def test_non_object_header_is_not_a_jwt_and_does_not_crash():
+    assert check_jwt(_raw(["x"], {"exp": 1})) == []
+
+
+def test_scalar_payload_does_not_crash():
+    assert check_jwt(_raw({"alg": "HS256"}, 5)) == []

@@ -60,10 +60,11 @@ class VulnerableHandler(BaseHTTPRequestHandler):
             self._send(200, b'{"id": 1, "email": "victim@example.com"}')
 
         elif path.startswith("/orders/"):
-            # BOLA: returns any order regardless of whose token is used.
+            # BOLA: returns any order (its own content) regardless of whose token is used.
             auth = self.headers.get("Authorization", "")
             if auth.startswith("Bearer "):
-                self._send(200, b'{"order_id": "200", "owner": "user-b"}')
+                order_id = path.rsplit("/", 1)[1]
+                self._send(200, json.dumps({"order_id": order_id}).encode())
             else:
                 self._send(401, b"")
 

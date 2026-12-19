@@ -1,7 +1,9 @@
+import uuid
 from urllib.parse import urlsplit
 
 from .models import Finding
 from .spec import fill_path
+from .util import same_content
 
 OWASP_AUTH = "API2:2023 Broken Authentication"
 OWASP_MISCONF = "API8:2023 Security Misconfiguration"
@@ -147,19 +149,30 @@ def check_cors(ctx):
 def check_exposed_endpoints(ctx):
     """Documentation, actuator, debug, and secret files should not be public."""
     findings = []
+
+    # Baseline: some servers (SPAs, gateways) answer 200 for every path. If a
+    # random path returns 200, only report a probe whose body differs from it.
+    baseline_path = f"/apisec-baseline-{uuid.uuid4().hex[:12]}"
+    baseline = ctx.request("GET", ctx.origin + baseline_path)
+    catch_all = baseline is not None and baseline.status_code == 200
+    baseline_body = (baseline.text or "").replace(baseline_path, "") if catch_all else ""
+
     for path, severity, title in EXPOSED_PATHS:
         url = ctx.origin + path
         resp = ctx.request("GET", url)
-        if resp is not None and resp.status_code == 200:
-            findings.append(Finding(
-                check="exposed_endpoints",
-                title=title,
-                severity=severity,
-                owasp=OWASP_INVENTORY,
-                endpoint=f"GET {path}",
-                detail="A sensitive path responded with HTTP 200 to an unauthenticated request.",
-                evidence={"url": url, "status": resp.status_code},
-            ))
+        if resp is None or resp.status_code != 200:
+            continue
+        if catch_all and same_content((resp.text or "").replace(path, ""), baseline_body):
+            continue  # same page as a random nonexistent path: not a real exposure
+        findings.append(Finding(
+            check="exposed_endpoints",
+            title=title,
+            severity=severity,
+            owasp=OWASP_INVENTORY,
+            endpoint=f"GET {path}",
+            detail="A sensitive path responded with HTTP 200 to an unauthenticated request.",
+            evidence={"url": url, "status": resp.status_code},
+        ))
     return findings
 
 

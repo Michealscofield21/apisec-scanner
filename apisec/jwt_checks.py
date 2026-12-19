@@ -44,6 +44,9 @@ def decode_jwt_unverified(token: str):
         signature = _b64url_decode(parts[2]) if parts[2] else b""
     except Exception:
         return None
+    # Valid JSON that isn't an object (a list, number, ...) is not a JWT.
+    if not isinstance(header, dict) or not isinstance(payload, dict):
+        return None
     return {
         "header": header,
         "payload": payload,

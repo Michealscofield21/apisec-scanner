@@ -66,3 +66,62 @@ def test_request_merges_custom_headers_without_dropping_user_agent():
 def test_origin_strips_path_query_and_fragment():
     ctx = ScanContext(session=RecordingSession(), base_url="https://api.test:8443/v1/service?x=1")
     assert ctx.origin == "https://api.test:8443"
+
+
+def test_failed_requests_are_counted_and_last_error_recorded():
+    ctx = ScanContext(session=RaisingSession(), base_url="https://api.test")
+    ctx.request("GET", "https://api.test/a")
+    ctx.request("GET", "https://api.test/b")
+    assert ctx.requests_sent == 2
+    assert ctx.failures == 2
+    assert "ConnectionError" in ctx.last_error
+
+
+def test_successful_requests_do_not_count_as_failures():
+    ctx = ScanContext(session=RecordingSession(), base_url="https://api.test")
+    ctx.request("GET", "https://api.test/a")
+    assert ctx.requests_sent == 1 and ctx.failures == 0 and ctx.last_error is None
+
+
+def test_notes_lists_are_not_shared_between_contexts():
+    a = ScanContext(session=RecordingSession(), base_url="https://a.test")
+    b = ScanContext(session=RecordingSession(), base_url="https://b.test")
+    a.notes.append("x")
+    assert b.notes == []
+
+
+def test_user_agent_uses_package_version():
+    from apisec import __version__
+    from apisec.context import USER_AGENT
+    assert __version__ in USER_AGENT
+
+
+def test_verify_is_passed_explicitly_to_every_request():
+    class Capture:
+        def request(self, method, url, **kw):
+            self.kw = kw
+            return None
+    session = Capture()
+    ScanContext(session=session, base_url="https://a.test", verify=False).request("GET", "https://a.test/")
+    assert session.kw["verify"] is False
+    ScanContext(session=session, base_url="https://a.test").request("GET", "https://a.test/")
+    assert session.kw["verify"] is True
+
+
+def test_insecure_is_not_overridden_by_ca_bundle_env_vars(monkeypatch):
+    """Regression: REQUESTS_CA_BUNDLE used to silently re-enable verification."""
+    import requests
+    from requests.adapters import HTTPAdapter
+
+    seen = {}
+
+    def fake_send(self, request, **kwargs):
+        seen["verify"] = kwargs["verify"]
+        raise requests.ConnectionError("stop here")
+
+    monkeypatch.setattr(HTTPAdapter, "send", fake_send)
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", __file__)
+    monkeypatch.setenv("CURL_CA_BUNDLE", __file__)
+    ctx = ScanContext(session=requests.Session(), base_url="https://a.test", verify=False)
+    ctx.request("GET", "https://a.test/")
+    assert seen["verify"] is False
